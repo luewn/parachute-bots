@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>空降機器人</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#071425;color:#effaff;font:600 16px system-ui,sans-serif;display:grid;place-items:center;min-height:100svh;padding:12px}main{width:min(100%,600px)}header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:0 4px 12px}h1{font-size:clamp(20px,5vw,34px);margin:0}.hud{font-variant-numeric:tabular-nums;color:#a5f9ef;white-space:nowrap}#field{position:relative;isolation:isolate;height:min(76svh,690px);min-height:300px;overflow:hidden;border:1px solid #477388;border-radius:22px;background:radial-gradient(ellipse at 75% 12%,#33498a,transparent 52%),linear-gradient(#141d45,#19485f 72%,#25696b);touch-action:manipulation}#field:before{content:"";position:absolute;inset:0;background:radial-gradient(circle,#e7ffff 1px,transparent 1.5px) 3px 9px/67px 71px;opacity:.3;pointer-events:none}.skyline{position:absolute;bottom:0;width:100%;height:12%;background:#0a222e;clip-path:polygon(0 60%,8% 60%,8% 32%,19% 32%,19% 70%,29% 70%,29% 43%,40% 43%,40% 15%,48% 15%,48% 65%,65% 65%,65% 38%,82% 38%,82% 75%,90% 75%,90% 53%,100% 53%,100% 100%,0 100%);pointer-events:none}.cover{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:20px;background:#08182abf;z-index:2}.cover[hidden]{display:none}h2{font-size:clamp(30px,9vw,56px);margin:0}p{line-height:1.6;margin:12px 0 24px}button{font:inherit;cursor:pointer;touch-action:manipulation}.start{border:0;border-radius:99px;padding:14px 26px;background:#a5f9ef;color:#0c2631;font-weight:850;min-height:48px}.bot{position:absolute;width:70px;height:80px;padding:0;background:none;border:none;display:grid;place-items:center;will-change:transform;top:0;left:0}.chute{position:absolute;top:4px;width:60px;height:25px;border-radius:60px 60px 6px 6px;background:repeating-linear-gradient(90deg,#f8c761 0 12px,#ff953f 12px 24px);box-shadow:0 0 15px #ffa95055}.cord{position:absolute;top:26px;width:32px;height:25px;border:solid #c7f3f4;border-width:0 2px;transform:perspective(20px) rotateX(-15deg)}.face{position:absolute;bottom:8px;width:40px;height:28px;border:3px solid #a5f9ef;border-radius:9px;background:#143442;color:#9bffea;font-size:14px;line-height:21px}.pop{position:absolute;color:#a5f9ef;font-size:26px;font-weight:900;pointer-events:none;animation:rise .44s forwards}@keyframes rise{to{opacity:0;transform:translateY(-28px)}}button:focus-visible{outline:3px solid white;outline-offset:3px}
+</style>
+<main>
+<header><h1>空降機器人</h1><div class="hud"><span id="seconds">30</span> 秒　<span id="score">0</span> 分</div></header>
+<div id="field" aria-label="遊戲區">
+<div class="skyline"></div>
+<section class="cover" id="cover"><div><h2 id="title">空降警報</h2><p id="summary">點擊從天而降的機器人。<br>每命中一個得 1 分，一局 30 秒。</p><button id="start" class="start">開始遊戲</button></div></section>
+</div>
+</main>
+<script>
+const roundMs = 30000;
+const field = document.querySelector('#field');
+const cover = document.querySelector('#cover');
+const start = document.querySelector('#start');
+const seconds = document.querySelector('#seconds');
+const scoreView = document.querySelector('#score');
+let score = 0;
+let end = 0;
+let spawnAt = 0;
+let running = false;
+const bots = new Set();
+
+function spawn(now) {
+  const node = document.createElement('button');
+  node.className = 'bot';
+  node.setAttribute('aria-label', '命中機器人');
+  node.innerHTML = '<span class="chute"></span><span class="cord"></span><span class="face">● ●</span>';
+  const bot = { node, lane: Math.random(), born: now, speed: 0.08 + Math.random() * 0.08 };
+  node.onclick = () => {
+    if (!running || performance.now() >= end || !bots.delete(bot)) return;
+    scoreView.textContent = ++score;
+    const pop = document.createElement('span');
+    pop.className = 'pop';
+    pop.textContent = '+1';
+    pop.style.transformOrigin = 'center';
+    pop.style.left = node.offsetWidth / 2 + bot.x + 'px';
+    pop.style.top = Math.max(4, bot.y + 20) + 'px';
+    field.append(pop);
+    setTimeout(() => pop.remove(), 450);
+    node.remove();
+  };
+  bots.add(bot);
+  field.append(node);
+}
+function tick(now) {
+  const remaining = Math.max(0, end - now);
+  seconds.textContent = Math.ceil(remaining / 1000);
+  if (!remaining) {
+    running = false;
+    for (const bot of bots) bot.node.remove();
+    bots.clear();
+    document.querySelector('#title').textContent = score + ' 分';
+    document.querySelector('#summary').textContent = '時間到！本局命中 ' + score + ' 個機器人。';
+    start.textContent = '再玩一次';
+    cover.hidden = false;
+    start.focus();
+    return;
+  }
+  if (now >= spawnAt) {
+    spawn(now);
+    spawnAt = now + 370 + remaining / 95;
+  }
+  for (const bot of bots) {
+    const age = now - bot.born;
+    bot.y = -70 + age * bot.speed;
+    const available = Math.max(0, field.clientWidth - 70);
+    bot.x = Math.min(available, Math.max(0, bot.lane * available + Math.sin(age / 470) * 16));
+    if (bot.y > field.clientHeight) {
+      bots.delete(bot);
+      bot.node.remove();
+    } else {
+      bot.node.style.transform = 'translate(' + bot.x + 'px,' + bot.y + 'px)';
+    }
+  }
+  requestAnimationFrame(tick);
+}
+start.onclick = () => {
+  if (running) return;
+  score = 0;
+  scoreView.textContent = score;
+  seconds.textContent = '30';
+  spawnAt = performance.now();
+  end = spawnAt + roundMs;
+  running = true;
+  cover.hidden = true;
+  requestAnimationFrame(tick);
+};
+</script>
+</html>
